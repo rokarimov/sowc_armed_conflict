@@ -51,8 +51,7 @@ if (nrow(suspect) > 0) {
 
 # CM_ECMR_C_IMR / _U5M / _NNR are the published infant, under-five and neonatal
 # mortality rates. Same fetch helper as the education pipeline; the API key
-# lives in .Renviron as DHS_API_KEY (note: no .Renviron exists in the project
-# yet, so this section will run unauthenticated and may be rate-limited).
+# lives in main/.Renviron as DHS_API_KEY (gitignored; R reads it at startup).
 FetchDhsData <- function(indicator_ids, country_codes) {
   base <- "https://api.dhsprogram.com/rest/dhs/data"
   api_key <- Sys.getenv("DHS_API_KEY")
