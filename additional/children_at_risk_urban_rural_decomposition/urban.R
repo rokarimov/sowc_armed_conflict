@@ -8,10 +8,11 @@
 #   q (urban tilt of conflict):   A_ci = N x m_ci x R x q_ci
 #
 # Files needed in the project folder:
-#   - num_children_in_confl_globpop.Rdta (confl_num_urb)
-#   - pop_2015.tif, pop_2025.tif
+#   - main/data_derived/num_children_in_confl.RData (confl_num_urb)
+#   - main/data/Worldpop/under18/mosaic_30s/wp_u18_T_2015_30s.tif, wp_u18_T_2025_30s.tif
+#     (WorldPop under-18 mosaics; cell values are children)
 #   - worldpop_degurba_l1_2015.tif, worldpop_degurba_l1_2025.tif
-# The first run takes ~8 minutes (step 4a). Results are saved in results/.
+# The first run takes ~12 minutes (step 4a). Results are saved in results/.
 # =====================================================================
 
 
@@ -23,9 +24,9 @@ library(dplyr);   library(tidyr)
 library(wpp2024); library(countrycode)
 library(terra);   library(sf);   library(exactextractr);   library(rnaturalearth)
 
-# load 'num_children_in_confl_globpop.Rdata'
+# load 'num_children_in_confl.RData'
 # Contains confl_num_urb, confl_num_countries, confl_num_urb_global, ...
-path <- paste0(dirname(dirname(getwd())), "/main/data_derived/num_children_in_confl_globpop.Rdata")
+path <- paste0(dirname(dirname(getwd())), "/main/data_derived/num_children_in_confl.RData")
 load(path)
 
 YEAR_0 <- 2015            # start year
@@ -93,8 +94,9 @@ count(filter(tipos, type == "B: enters or exits conflict"), peaceful_year)
 
 
 # =====================================================================
-# 3. N_c: TOTAL CHILDREN (under 18) by country and year
-#    Source: WPP 2024. Same rule as R's scripts: the WPP year is one year
+# 3. N_c: TOTAL CHILDREN (under 18) by country and year, from WPP 2024
+#    Used only for reference: the decomposition takes N_c from the WorldPop
+#    under-18 rasters (step 5). The WPP year is one year
 #    behind the raster year (2014 -> 2015, 2024 -> 2025), and 2024 comes from
 #    the projections because popAge1dt only goes up to 2023.
 # =====================================================================
@@ -108,34 +110,33 @@ popAge <- bind_rows(
 
 wpp <- popAge |>
   filter(year %in% (YEARS - 1), country_code < 900) |>       # country_code >= 900 are aggregates
-  summarise(N_c         = sum(pop[age < 18], na.rm = TRUE) * 1000,   # persons (WPP is in thousands)
-            total_pop   = sum(pop, na.rm = TRUE) * 1000,
+  summarise(N_c  = sum(pop[age < 18], na.rm = TRUE) * 1000,   # persons (WPP is in thousands)
             .by = c(country_code, year)) |>
-  mutate(iso3        = countrycode(country_code, "un", "iso3c", warn = FALSE),
-         year        = year + 1,                              # WPP year -> raster year
-         share_child = N_c / total_pop) |>                    # used in step 4
+  mutate(iso3 = countrycode(country_code, "un", "iso3c", warn = FALSE),
+         year = year + 1) |>                                  # WPP year -> raster year
   filter(iso3 %in% paises) |>
-  select(iso3, year, N_c, total_pop, share_child)
+  select(iso3, year, N_c)
 
 # --- Checks -------------------
 nrow(wpp)                                    # expected: 142 (71 countries x 2 years)
 setdiff(paises, wpp$iso3)                    # expected: character(0)
 anyNA(wpp)                                   # expected: FALSE
 
-# Where R's table has childpop (thousands), the two must coincide
+# R's table carries childpop from WorldPop (persons); compare it with WPP
 confl_num_urb |>
   distinct(iso3, year, childpop) |>
   filter(year %in% YEARS) |>
   inner_join(wpp, by = c("iso3", "year")) |>
-  summarise(rows = n(), max_diff = max(abs(childpop * 1000 - N_c)))   # expected: 112 rows, ~0
+  mutate(ratio = childpop / N_c) |>
+  summarise(rows = n(), median = median(ratio), min = min(ratio), max = max(ratio))
 
 
 # =====================================================================
-# 4a. N_ci: POPULATION BY URBANICITY CLASS (whole country, not only conflict zones)
+# 4a. N_ci: CHILDREN BY URBANICITY CLASS (whole country, not only conflict zones)
 #     Same procedure as 2_calc_country_totals.R, without the conflict-zone mask:
 #     sum the population raster by DEGURBA class inside each country border.
 #     DEGURBA values: 1 = Rural, 2 = Urban cluster/town, 3 = Urban centre/city
-#     Results are cached in N_ci_personas_<year>.rds (first run takes ~8 minutes;
+#     Results are cached in N_ci_children_wholecell_<year>.rds (first run takes ~12 minutes;
 #     delete these files to rebuild).
 # =====================================================================
 
@@ -173,10 +174,12 @@ PopByClass <- function(iso, pop, urb, y) {
 }
 
 PopByClassYear <- function(y, country_list) {
-  cache <- sprintf("N_ci_personas_wholecell_%d.rds", y)   # fractional-cell results: N_ci_personas_<year>.rds
+  cache <- sprintf("N_ci_children_wholecell_%d.rds", y)
   if (file.exists(cache)) { message("Using cached file: ", cache); return(readRDS(cache)) }
   
-  pop <- rast(sprintf("pop_%d.tif", y))
+  # WorldPop under-18 mosaic: pop_* below are counts of children
+  pop <- rast(sprintf("%s/main/data/Worldpop/under18/mosaic_30s/wp_u18_T_%d_30s.tif",
+                      dirname(dirname(getwd())), y))
   urb <- rast(sprintf("worldpop_degurba_l1_%d.tif", y))
   
   res <- lapply(seq_along(country_list), function(i) {
@@ -196,18 +199,18 @@ pop_by_class <- bind_rows(lapply(YEARS, PopByClassYear, country_list = paises))
 # --- Checks -------------------
 nrow(pop_by_class)                           # expected: 142
 filter(pop_by_class, is.na(pop_total))       # countries that failed, expected: none
-names(readRDS("N_ci_personas_wholecell_2015.rds"))     # expected: last column is pop_no_class
+names(readRDS("N_ci_children_wholecell_2015.rds"))     # expected: last column is pop_no_class
 
-# Raster total vs WPP total population: should be ~1 now that the 2025 raster is fixed
+# Raster children vs WPP children (ages 0-17)
 pop_by_class |>
   inner_join(wpp, by = c("iso3", "year")) |>
-  mutate(ratio = pop_total / total_pop) |>
+  mutate(ratio = pop_total / N_c) |>
   summarise(median = median(ratio), min = min(ratio), max = max(ratio), .by = year)
 
-# Countries that are not close to 1 (expected: only ESH 'Western Sahara', in both years)
+# Countries that are not close to 1 (expected: about half of them; see the notes below)
 pop_by_class |>
   inner_join(wpp, by = c("iso3", "year")) |>
-  mutate(ratio = pop_total / total_pop) |>
+  mutate(ratio = pop_total / N_c) |>
   filter(abs(ratio - 1) > 0.01)
 
 filter(A_ci, iso3 == "ESH")
@@ -220,29 +223,32 @@ pop_by_class |>
 
 
 # Notes on the results:
-# - Western Sahara (ESH) is the only country whose raster total is clearly below the WPP
-#   total: 0.916 in 2015 and 0.844 in 2025 (raster 439,050 vs WPP 479,451 in 2015; 503,043
-#   vs 595,829 in 2025). All other countries are within 1% of WPP in both years. The cause
-#   for ESH is not known. It has no children at risk in 2015 and about 3,600 in 2025 (of
-#   576.7 million in total), all in the rural class.
+# - Children counted inside the Natural Earth borders add up to 98.6% of WPP in both
+#   years (median country 0.990). 33 of the 71 countries in 2015 and 35 in 2025 are more
+#   than 1% below WPP. The WorldPop country totals themselves match WPP
+#   (0_worldpop_u18_validate_wpp.R), so the gaps come from counting by Natural Earth
+#   borders: cells whose center falls outside the border are left out.
+# - The largest gaps: Western Sahara (ESH) 0.17-0.18, Somalia (SOM) 0.77-0.78 and
+#   Lebanon (LBN) 0.88. Palestine (PSE) is above WPP, at 1.08. ESH has no children at
+#   risk in 2015 and about 275 in 2025, all in the rural class.
 
-# - Cells with no DEGURBA class hold a very small share of the population: median 0.062%
-#   in 2015 and 0.006% in 2025 (maximum 0.48% and 0.12%). N_c is defined as the sum of the
+# - Cells with no DEGURBA class hold a very small share of the population: median 0.008%
+#   in 2015 and 0.007% in 2025 (maximum 0.14% in both years). N_c is defined as the sum of the
 #   classes (step 5), so these people are left out of N_c, and the urban and rural shares
 #   add up to exactly 1 (step 6, check 2).
 
 # =====================================================================
 # 4b. N_ci: CHILDREN BY CLASS (whole country, inside and outside conflict zones)
-#     N_ci = population in class i x national under-18 share (WPP).
-#     Same construction as children_in_conflict in R's tables, so that
+#     N_ci = children in class i, summed from the WorldPop under-18 raster.
+#     Same raster as children_in_conflict in R's tables, so that
 #     N_ci and A_ci are consistent.
 #     urb = Urban cluster/town (2) + Urban centre/city (3); rur = Rural (1)
 # =====================================================================
 N_ci <- pop_by_class |>
-  inner_join(select(wpp, iso3, year, share_child), by = c("iso3", "year")) |>
-  transmute(iso3, year,
-            rur = pop_cl1 * share_child,
-            urb = (pop_cl2 + pop_cl3) * share_child) |>
+  mutate(iso3, year,
+         rur = pop_cl1,
+         urb = pop_cl2 + pop_cl3,
+         .keep = "none") |>
   pivot_longer(c(rur, urb), names_to = "class", values_to = "N_ci")
 
 
@@ -257,14 +263,14 @@ N_ci |>
   mutate(ratio = N_sum / N_c) |>
   summarise(median = median(ratio), min = min(ratio), max = max(ratio), .by = year)
 
-# Countries not close to 1 (expected: only ESH)
+# Countries not close to 1 (expected: the same countries as in step 4a)
 N_ci |>
   summarise(N_sum = sum(N_ci), .by = c(iso3, year)) |>
   inner_join(select(wpp, iso3, year, N_c), by = c("iso3", "year")) |>
   mutate(ratio = N_sum / N_c) |>
   filter(ratio < 0.99)
 
-# Children at risk should not exceed children in the class (expected: the 6 cases noted below)
+# Children at risk should not exceed children in the class (expected: the 1 case noted below)
 A_ci |>
   inner_join(N_ci, by = c("iso3", "class", "year")) |>
   filter(A_ci > N_ci) |>
@@ -272,8 +278,8 @@ A_ci |>
   select(iso3, class, year, excess_pct)
 
 
-# Note: in 6 country-class-year cases (BDI, LBN, PSE, SYR) A_ci exceeds N_ci by at most
-# 0.14%, i.e. the exposure rate A_ci / N_ci is slightly above 1. The cause has not been
+# Note: in 1 country-class-year case (SYR, urban, 2015) A_ci exceeds N_ci by 0.003%,
+# i.e. the exposure rate A_ci / N_ci is slightly above 1. The cause has not been
 # investigated. Left as is so that A_ci still adds up exactly to confl_num_urb_global
 # (step 1 check).
 
@@ -298,20 +304,21 @@ anyNA(input)                                 # expected: FALSE
 count(input, class, year)                    # expected: 71 rows in each combination
 
 # Exposure rate of each class (A_ci / N_ci): should be between 0 and ~1
-summary(input$A_ci / input$N_ci)             # expected: max about 1.0014 (the 6 cases noted above)
+summary(input$A_ci / input$N_ci)             # expected: max about 1.00003 (the case noted above);
+                                             # 1 NaN: ESH urban 2015 has no children (0 / 0)
 
-# N_c (sum of classes) vs WPP total: only ESH should be away from 1
+# N_c (sum of classes) vs WPP total: below WPP (see the notes in step 4a)
 input |>
   distinct(iso3, year, N_c, N_c_wpp) |>
   mutate(ratio = N_c / N_c_wpp) |>
-  filter(ratio < 0.99)                       # expected: ESH, both years
+  filter(ratio < 0.99)                       # expected: 33 countries in 2015, 35 in 2025
 
 
-# N_c (sum of classes) vs WPP total: only ESH should be away from 1
+# N_c (sum of classes) vs WPP total: more than 1% away, either way
 input |>
   distinct(iso3, year, N_c, N_c_wpp) |>
   mutate(ratio = N_c / N_c_wpp) |>
-  filter(abs(ratio - 1) > 0.01)              # expected: ESH, both years
+  filter(abs(ratio - 1) > 0.01)              # expected: 37 countries in 2015, 38 in 2025
 
 
 # =====================================================================
@@ -364,8 +371,7 @@ factors |> filter(R > 1) |> distinct(iso3, year, R)
 # Notes:
 # - N and R are country-level: they repeat in the urban and rural rows of a country-year.
 #   Only m and q differ between classes.
-# - R is above 1 only in Lebanon (LBN) and Palestine (PSE) in 2025 (maximum 1.0012, see
-#   checks 4 and 6). Both are among the 6 cases noted in step 4b, where A_ci exceeds N_ci.
+# - R does not exceed 1 in any country-year (checks 4 and 6).
 # - sum(m * q) = 1 in every country-year (check 3), including countries with R = 0,
 #   where q = 1 and the sum equals the sum of the m's (check 2).
 
@@ -466,7 +472,7 @@ anyNA(shap)                                  # expected: FALSE
 max(abs(shap$phi_total - shap$delta_A))      # expected: ~0 (rounding)
 
 # 2. The change adds up to the global totals we checked in step 1
-sum(shap$delta_A)                            # expected: 203,037,185 (= 576,682,449 - 373,645,264)
+sum(shap$delta_A)                            # expected: 193.44 million (= 567.70 - 374.26 million)
 
 # 3. Global decomposition by class
 shap |>
@@ -486,11 +492,11 @@ sum(shap$phi_q)
 
 # Notes on the results:
 # - The four contributions add up to delta_A in every row, and delta_A adds up to
-#   203,037,185 children, the same total as in step 1.
-# - Percentages of the rural class are not meaningful: its total change is negative and
-#   small (about -19.5 million) compared with its contributions, so dividing by it flips
-#   signs and inflates the shares. Report the rural class in millions of children.
-# - phi_q does not add up to zero across the two classes (check 5: about -22.7 million).
+#   193.4 million children, the same total as in step 1.
+# - Both classes grow: rural +50.6 million (phi_N +11.6, phi_m -14.5, phi_R +50.7,
+#   phi_q +2.7) and urban +142.8 million (phi_N +29.6, phi_m +18.9, phi_R +101.5,
+#   phi_q -7.2).
+# - phi_q does not add up to zero across the two classes (check 5: about -4.5 million).
 # - In the peaceful year of countries that enter / exit conflict, q = 1 by convention
 #   (R = 0). See the sensitivity check in step 8b.
 
@@ -540,15 +546,15 @@ shap |>
 
 # Notes on the results:
 # Part 1 (countries)
-# - Nigeria and Ethiopia are both among the five largest contributions in all four
-#   factors (urban class).
-# - The five largest countries hold 76% of phi_N, 60% of phi_R and 47% of phi_m. For phi_q
-#   they add up to 107% of the total (-16.0 vs -15.0 million); the rest of the countries
-#   add +1.0 million.
+# - Nigeria is among the five largest contributions in all four factors (urban class),
+#   and Ethiopia in three (phi_R, phi_m and phi_q).
+# - The five largest countries hold 58% of phi_N, 58% of phi_R and 56% of phi_m. For phi_q
+#   they add up to 182% of the total (-13.1 vs -7.2 million); the rest of the countries
+#   add +5.9 million.
 # Part 2 (country types)
 # - Type B countries (enter / exit conflict, q = 1 in their peaceful year) have a phi_q of
-#   +1.6 million, against -16.6 million for type A countries (total phi_q for the urban
-#   class: -15.0 million). They account for 10.5% of the urban change.
+#   +1.7 million, against -8.9 million for type A countries (total phi_q for the urban
+#   class: -7.2 million). They account for 12.4% of the urban change.
 
 
 
@@ -600,12 +606,12 @@ factors_alt |>
 
 # Notes on the results:
 # - Switching to the alternative convention (q of the other year in the peaceful year)
-#   changes phi_q for the urban class from -15.0 to -16.6 million, and phi_R by about
-#   +1.1 million; delta_A is unchanged and phi_m and phi_N barely move. phi_q is negative
+#   changes phi_q for the urban class from -7.2 to -8.9 million, and phi_R by about
+#   +1.5 million; delta_A is unchanged and phi_m and phi_N barely move. phi_q is negative
 #   under both conventions.
 # - With the alternative, q is the same in both years for type B countries, so their
-#   phi_q is zero by construction (the baseline gives them about +1.6 million).
-# - Under the alternative, sum(m * q) in type B countries ranges from 0.71 to 1.80
+#   phi_q is zero by construction (the baseline gives them about +1.7 million).
+# - Under the alternative, sum(m * q) in type B countries ranges from 0.83 to 1.22
 #   (check 4); it stays at exactly 1 in type A countries.
 
 
