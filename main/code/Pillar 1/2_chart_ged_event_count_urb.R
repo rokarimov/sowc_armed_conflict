@@ -36,8 +36,8 @@ lbc <- ged |>
 
 write_csv(lbc, here("outputs", "conflicts_deaths_duration.csv"))
 
-# Restrict GED to years after Graca Machel report
-ged <- filter(ged, year %in% 1996:2025)
+# Restrict GED to the analysis period
+ged <- filter(ged, year %in% 2015:2025)
 
 # Per-year urbanicity (DUG L1) rasters, named by year (2015-2025)
 urb_dir   <- here("data_derived", "degurba")
@@ -84,9 +84,7 @@ ggplot(df, aes(x = year, y = numevents, fill = avg_deaths)) +
   geom_col() +
   geom_text(aes(label = label_comma()(numevents)), vjust = -0.5) +
   labs(y = "Number of conflict events") +
-  scale_x_continuous(
-    breaks = seq(1996, 2025, 1),
-    labels = seq(1996, 2025, 1)) +
+  scale_x_continuous(breaks = 2015:2025) +
   scale_y_continuous(limits = c(0, 17500),
                      labels = label_comma()) +
   scale_fill_gradientn(

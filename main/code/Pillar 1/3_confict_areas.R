@@ -19,7 +19,7 @@ unicefcol <- c('#00AEEF', '#9ADBE8', '#0047BB', '#004C45', '#FFB500', '#FF8200',
 
 
 # Load data
-load(here("data_derived", "num_children_in_confl_globpop.RData"))
+load(here("data_derived", "num_children_in_confl.RData"))
 
 areas <- readxl::read_xlsx(here("data", "areas.xlsx")) |>
   select(iso3, region = sdgregcode)
@@ -43,7 +43,7 @@ ggplot(df, aes(x = year, y = conflict_area)) +
   geom_line(colour = "blue", linewidth = 1) +
   geom_text_repel(
     aes(x = year, 
-        y = case_when(year %in% c(1996, 2000, 2025) ~ conflict_area,
+        y = case_when(year %in% c(2015, 2020, 2025) ~ conflict_area,
                       .default = NA),
         label = round(conflict_area / 1e+6, 1),
         vjust = -1,
@@ -55,9 +55,7 @@ ggplot(df, aes(x = year, y = conflict_area)) +
     breaks = seq(0, 9100000, by = 1e+6),
     labels = seq(0, 9.1, by = 1)
   ) +
-  scale_x_continuous(
-    breaks = seq(1996, 2026, 2),
-    labels = seq(1996, 2026, 2)) +
+  scale_x_continuous(breaks = 2015:2025) +
   theme_bw() +
   theme(axis.title.x = element_blank(),
         text = element_text(family = "Noto Sans"))
@@ -76,7 +74,7 @@ df_reg |>
   geom_line(linewidth = 1) +
   geom_text_repel(
     aes(x = year,
-        y = case_when(year == 1996 ~ conflict_area,
+        y = case_when(year == 2015 ~ conflict_area,
                       .default = NA),
         label = round(conflict_area / 1e+6, 1),
         hjust = 0, nudge_x = -0.001,
@@ -96,9 +94,8 @@ df_reg |>
     hjust = 0, nudge_x = 1, family = "Noto Sans", segment.size = 0) +
   scale_colour_manual("Region", values = unicefcol[c(1, 4, 2, 5, 6, 8, 7, 3)], guide = "none") +
   scale_x_continuous(
-    limits = c(1996, 2032),
-    breaks = seq(1996, 2032, 2),
-    labels = seq(1996, 2032, 2)) +
+    limits = c(2015, 2028),
+    breaks = 2015:2025) +
   scale_y_continuous(
     limits = c(0, 3800000),
     breaks = seq(0, 3800000, by = 1e+6),
@@ -139,9 +136,7 @@ df_urb |>
     breaks = seq(0, 9100000, by = 1e+6),
     labels = seq(0, 9.1, by = 1)
   ) +
-  scale_x_continuous(
-    breaks = seq(2015, 2025, 1),
-    labels = seq(2015, 2025, 1)) +
+  scale_x_continuous(breaks = 2015:2025) +
   labs(y = "Conflict zone area (million km²)") +
   theme_bw() +
   theme(axis.title.x = element_blank(),

@@ -1,5 +1,6 @@
 # Project: SOWC 2026
-# Goal: Replicate PRIO's "children at risk" intensity breakdown, 1996-2024.
+# Goal: Replicate PRIO's "children at risk" intensity breakdown, 2015-2025, using
+#       WorldPop under-18 rasters.
 # Author: Rouslan Karimov
 # Organization: UNICEF
 # Created: 8 June 2026
@@ -7,10 +8,8 @@
 # Load libraries
 library(here)
 library(terra)
-library(wpp2024)
 library(tidyverse)
 library(sf)
-library(countrycode)
 library(rnaturalearth)
 library(extrafont)
 library(ggrepel)
@@ -22,10 +21,7 @@ showtext_auto()
 
 
 # Parameters ====
-years      <- 1996:2025
-pop_method <- "globpop"   # If using CIESIN-based data, "linterp" or "nearest"
-                          # selects which set of pre-built annual rasters to load.
-                          # GlobPOP doesn't require these methods b/c no interpolation.
+years      <- 2015:2025
 
 # UNICEF color palette
 unicefcol <- c('#00AEEF', '#9ADBE8', '#0047BB', '#004C45', '#FFB500', '#FF8200', '#961A49', '#E2231A')
@@ -42,7 +38,7 @@ urb_labels <- c("1" = "Rural", "2" = "Urban cluster/town", "3" = "Urban centre/c
 
 # Load data ====
 
-load(here("data_derived", paste0("num_children_in_confl_", pop_method, ".RData")))
+load(here("data_derived", "num_children_in_confl.RData"))
 
 # UNICEF-approved geographic names
 area <- readxl::read_xlsx(here("data", "areas.xlsx"))
@@ -53,26 +49,24 @@ conflict_buffers_clipped <- readRDS(
   here("data_derived", "conflict_buffers_clipped.RDS"))
 
 
-# Paths to pre-built population rasters
-pop_dir   <- here("data_derived", "popcounts_interpolated",
-                  paste0("scaled_", pop_method))
-pop_files <- list.files(pop_dir, pattern = "\\.tif$", full.names = TRUE)
-names(pop_files) <- as.character(years)
+# WorldPop Global2 R2025A under-18 (ages 0-17) population, 30 arc-second global
+# mosaics built in 0_worldpop_u18_build_mosaics.R. Cell values are children.
+u18_dir   <- here("data", "Worldpop", "under18", "mosaic_30s")
+u18_files <- file.path(u18_dir, sprintf("wp_u18_T_%d_30s.tif", years))
+names(u18_files) <- as.character(years)
+
+# Children (ages 0-17) per country and year, summed from the same WorldPop country
+# rasters as the mosaics. WorldPop codes Kosovo as XKX; the buffers use KOS.
+childpop_tbl <- read_csv(file.path(u18_dir, "wp_u18_country_totals.csv"),
+                         show_col_types = FALSE) |>
+  mutate(iso3 = if_else(iso3 == "XKX", "KOS", iso3)) |>
+  select(year, iso3, childpop = T)
 
 # Per-year urbanicity (DUG L1) rasters, named by year. Years with no match
 # (pre-2015) skip the urbanicity split.
 urb_dir   <- here("data_derived", "degurba")
 urb_files <- list.files(urb_dir, pattern = "\\.tif$", full.names = TRUE)
 names(urb_files) <- str_match(basename(urb_files), "_(\\d{4})\\.tif$")[, 2]
-
-
-# Age-specific counts for age distributions
-data(popAge1dt)
-# Population estimates only go to 2023; for 2024, we need to incorporate projections
-data(popprojAge1dt)
-popAge1dt <- bind_rows(popAge1dt, 
-                       popprojAge1dt |> filter(year == 2024) |> mutate(year = as.integer(year))) |>
-  select(any_of(names(popAge1dt)))
 
 
 # Country boundaries, from Natural Earth
@@ -94,11 +88,11 @@ countries_eck <- countries |>
   st_make_valid()
 
 # Function to process single year ====
-ProcessYear <- function(y, buffered, wpp_shares) {
+ProcessYear <- function(y, buffered, childpop_y) {
   message("Processing year: ", y)
 
-  # Pre-built annual raster.
-  pop <- rast(pop_files[[as.character(y)]])
+  # Under-18 raster for this year
+  u18 <- rast(u18_files[[as.character(y)]])
 
   # Year-matched urbanicity raster, or NULL when none exists for this year.
   urb <- if (as.character(y) %in% names(urb_files)) {
@@ -120,14 +114,14 @@ ProcessYear <- function(y, buffered, wpp_shares) {
 
     v <- vect(bufs)
 
-    # Crop pop to the buffers' extent; buffers are already clipped to the
-    # country's borders in 0_ged_prep.R.
-    pop_c <- crop(pop, ext(v))
-    if (ncell(pop_c) == 0) return(NULL)
+    # Crop the under-18 raster to the buffers' extent; buffers are already clipped
+    # to the country's borders in 0_ged_prep.R.
+    u18_c <- crop(u18, ext(v))
+    if (ncell(u18_c) == 0) return(NULL)
 
     # Per-pixel score = SUM of numdeaths over every buffer covering the pixel =
     # total battle-deaths within 50 km
-    score <- rasterize(v, pop_c, field = "numdeaths", fun = "sum", background = 0)
+    score <- rasterize(v, u18_c, field = "numdeaths", fun = "sum", background = 0)
 
     # Bucket each pixel into exactly one int_cat by its score. Pixels with score 0
     # (< the lowest break) become NA and drop out.
@@ -138,37 +132,37 @@ ProcessYear <- function(y, buffered, wpp_shares) {
 
     # No urbanicity for this year: count by intensity only.
     if (is.null(urb)) {
-      zs <- zonal(pop_c, int_cat, fun = "sum", na.rm = TRUE)
-      names(zs) <- c("int_cat_id", "conflictpop")
-      zs <- zs[!is.na(zs$int_cat_id) & zs$conflictpop > 0, , drop = FALSE]
+      zs <- zonal(u18_c, int_cat, fun = "sum", na.rm = TRUE)
+      names(zs) <- c("int_cat_id", "children_in_conflict")
+      zs <- zs[!is.na(zs$int_cat_id) & zs$children_in_conflict > 0, , drop = FALSE]
       if (nrow(zs) == 0) return(NULL)
       return(tibble(
-        country     = cntry,
-        iso3        = iso3_code,
-        year        = y,
-        int_cat     = int_cat_labels[zs$int_cat_id],
-        urbanicity  = NA_character_,
-        conflictpop = zs$conflictpop
+        country              = cntry,
+        iso3                 = iso3_code,
+        year                 = y,
+        int_cat              = int_cat_labels[zs$int_cat_id],
+        urbanicity           = NA_character_,
+        children_in_conflict = zs$children_in_conflict
       ))
     }
 
     # Cross intensity with urbanicity via a composite zone (int_cat*10 + urb code).
-    # The DEGURBA crop is reprojected onto the pop_c grid (categorical -> nearest).
-    urb_c <- project(crop(urb, project(ext(pop_c), from = crs(pop_c), to = crs(urb))),
-                     pop_c, method = "near")
+    # The DEGURBA crop is reprojected onto the u18_c grid (categorical -> nearest).
+    urb_c <- project(crop(urb, project(ext(u18_c), from = crs(u18_c), to = crs(urb))),
+                     u18_c, method = "near")
     zone  <- int_cat * 10 + urb_c
-    zs <- zonal(pop_c, zone, fun = "sum", na.rm = TRUE)
-    names(zs) <- c("zone_id", "conflictpop")
-    zs <- zs[!is.na(zs$zone_id) & zs$conflictpop > 0, , drop = FALSE]
+    zs <- zonal(u18_c, zone, fun = "sum", na.rm = TRUE)
+    names(zs) <- c("zone_id", "children_in_conflict")
+    zs <- zs[!is.na(zs$zone_id) & zs$children_in_conflict > 0, , drop = FALSE]
     if (nrow(zs) == 0) return(NULL)
 
     tibble(
-      country     = cntry,
-      iso3        = iso3_code,
-      year        = y,
-      int_cat     = int_cat_labels[zs$zone_id %/% 10],
-      urbanicity  = unname(urb_labels[as.character(zs$zone_id %% 10)]),
-      conflictpop = zs$conflictpop
+      country              = cntry,
+      iso3                 = iso3_code,
+      year                 = y,
+      int_cat              = int_cat_labels[zs$zone_id %/% 10],
+      urbanicity           = unname(urb_labels[as.character(zs$zone_id %% 10)]),
+      children_in_conflict = zs$children_in_conflict
     )
   }
 
@@ -180,32 +174,22 @@ ProcessYear <- function(y, buffered, wpp_shares) {
   if (nrow(out) == 0) return(NULL)
 
   out |>
-    left_join(wpp_shares, by = "iso3") |>
-    mutate(children_in_conflict = conflictpop * share_child,
-           share_at_risk = children_in_conflict / (childpop * 1000))
+    left_join(childpop_y, by = "iso3") |>
+    mutate(share_at_risk = children_in_conflict / childpop)
 }
 
 
 # Run for all years ====
 
-# Slice the heavy buffers and WPP shares by year up front, so each worker gets
-# only its own year rather than the whole dataset.
+# Slice the heavy buffers and child populations by year up front, so each worker
+# gets only its own year rather than the whole dataset.
 buffers_by_year <- map(years, \(y) filter(conflict_buffers_clipped, year == y))
 
-# Country-specific under-18 shares from WPP, one tibble per year.
-wpp_by_year <- map(years, \(y) {
-  popAge1dt |>
-    filter(year == y - 1, country_code < 900) |>
-    summarise(
-      total_pop   = sum(pop, na.rm = TRUE),
-      childpop    = sum(pop[age < 18], na.rm = TRUE),
-      share_child = childpop / total_pop,
-      .by = country_code
-    ) |>
-    mutate(iso3 = countrycode(country_code, "un", "iso3c", warn = FALSE,
-                              custom_match = c("412" = "KOS"))) |>
-    filter(!is.na(iso3)) |>
-    select(-country_code)
+# Children (ages 0-17) per country, one tibble per year
+childpop_by_year <- map(years, \(y) {
+  childpop_tbl |>
+    filter(year == y) |>
+    select(iso3, childpop)
 })
 
 # Counts by country-year-intensity (parallelized for speed)
@@ -213,9 +197,9 @@ plan(multisession, workers = 6)   # raise/lower to taste; each worker holds a ra
 
 system.time(
 confl_intensity_countries <- future_pmap(
-  list(years, buffers_by_year, wpp_by_year), ProcessYear,
+  list(years, buffers_by_year, childpop_by_year), ProcessYear,
   .options = furrr_options(
-    packages = c("terra", "sf", "dplyr", "tidyr", "purrr", "countrycode"),
+    packages = c("terra", "sf", "dplyr", "tidyr", "purrr"),
     seed = TRUE
   )
 ) |>
@@ -228,7 +212,7 @@ plan(sequential)   # release the workers
 confl_intensity_countries <- confl_intensity_countries |>
   mutate(int_cat = factor(int_cat, levels = int_cat_labels))
 
-# For Myanmar in 2017, there is a zone in pop raster that is water and thus has no population.
+# For Myanmar in 2017, there is a zone in the population raster that is water and thus has no population.
 # This same zone (zone 43) is marked as city in urban raster. This produces some NA values
 # that we need to filter out. It does not affect the accuracy of counts.
 confl_intensity_countries <- confl_intensity_countries |>
@@ -246,23 +230,23 @@ confl_intensity_urb_global <- confl_intensity_countries |>
 
 
 # Conflict intensity as experienced by average in-zone child ====
-pop     <- rast(pop_files[[as.character(2025)]])
+u18 <- rast(u18_files[[as.character(2025)]])
 
-# Per country: population-weighted mean per-pixel score over conflict pixels.
+# Per country: child-weighted mean per-pixel score over conflict pixels.
 AvgIntensityByCountry <- function(country_buf) {
   v     <- vect(country_buf)
-  pop_c <- crop(pop, ext(v))
-  if (ncell(pop_c) == 0) return(NULL)
+  u18_c <- crop(u18, ext(v))
+  if (ncell(u18_c) == 0) return(NULL)
   
   # Same per-pixel score as CountByCountry: total battle-deaths within 50 km.
-  score <- rasterize(v, pop_c, field = "numdeaths", fun = "sum", background = 0)
+  score <- rasterize(v, u18_c, field = "numdeaths", fun = "sum", background = 0)
   
-  # Restrict to conflict pixels (score >= 1) and take the population-weighted mean
+  # Restrict to conflict pixels (score >= 1) and take the child-weighted mean
   # score = intensity experienced by the average conflict-exposed child.
   conflict <- classify(score, cbind(1, Inf, 1), right = FALSE, others = NA)
-  pop_w    <- mask(pop_c, conflict)
-  num      <- global(score * pop_w, "sum", na.rm = TRUE)[[1]]
-  den      <- global(pop_w, "sum", na.rm = TRUE)[[1]]
+  u18_w    <- mask(u18_c, conflict)
+  num      <- global(score * u18_w, "sum", na.rm = TRUE)[[1]]
+  den      <- global(u18_w, "sum", na.rm = TRUE)[[1]]
   if (is.na(den) || den == 0) return(NULL)
   
   tibble(iso3 = country_buf$iso3[1], avg_intensity = num / den)
@@ -292,11 +276,11 @@ avg_intensity <- confl_num_countries |>
 # Save to disk
 save(
   confl_intensity_countries, confl_intensity_global, confl_intensity_urb_global, avg_intensity,
-  file = here("data_derived", paste0("num_children_in_confl_intensity_", pop_method, ".RData"))
+  file = here("data_derived", "num_children_in_confl_intensity.RData")
 )
 
 # Load from disk
-load(here("data_derived", paste0("num_children_in_confl_intensity_", pop_method, ".RData")))
+load(here("data_derived", "num_children_in_confl_intensity.RData"))
 
 
 # Visualize ====
@@ -310,7 +294,7 @@ confl_intensity_global |>
   geom_area() +
   geom_text_repel(
     aes(x = year,
-        y = case_when(year == 1996 ~ cumnum,
+        y = case_when(year == 2015 ~ cumnum,
                       .default = NA),
         hjust = 0,
         label = round(cumnum / 1e+6, 0),
@@ -332,9 +316,7 @@ confl_intensity_global |>
     breaks = seq(0, 600000000, by = 100000000),
     labels = seq(0, 600, by = 100)
   ) +
-  scale_x_continuous(
-    breaks = seq(1996, 2026, 2),
-    labels = seq(1996, 2026, 2)) +
+  scale_x_continuous(breaks = 2015:2025) +
   theme_bw() +
   theme(axis.title.x = element_blank(),
         text = element_text(family = "Noto Sans"))

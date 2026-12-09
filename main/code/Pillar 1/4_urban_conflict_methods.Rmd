@@ -32,7 +32,6 @@ output: html_notebook
 # Load libraries
 library(here)
 library(terra)
-library(wpp2024)
 library(tidyverse)
 library(sf)
 library(countrycode)
@@ -46,7 +45,7 @@ showtext_auto()
 unicefcol <- c('#00AEEF', '#9ADBE8', '#0047BB', '#004C45', '#FFB500', '#FF8200', '#961A49', '#E2231A')
 
 # Load data
-load(here("data_derived", paste0("num_children_in_confl_globpop.RData")))
+load(here("data_derived", "num_children_in_confl.RData"))
 ```
 
 <style type="text/css">
