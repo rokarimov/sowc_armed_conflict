@@ -272,9 +272,6 @@ ggplot(confl_num_global) +
         text = element_text(size = 14))
 
 # Global share of children at risk
-# For ggplot charts, define function that adds a percentage sign after a number in axis labels
-percentify <- function (x) {paste0(x, '%')}
-
 ggplot(confl_num_global) +
   geom_line(aes(x = year, y = share_at_risk), colour = "red", linewidth = 1) +
   geom_text_repel(
@@ -326,7 +323,7 @@ df_reg |>
     )) +
   geom_text_repel(aes(label = label), 
                   min.segment.length = Inf,
-                  hjust = 0, nudge_x = 1.5, family = "Noto Sans", segment.size = 0) +
+                  hjust = 0, nudge_x = 0.5, family = "Noto Sans", segment.size = 0) +
   scale_y_continuous(labels = \(x) x / 1e+6) +
   scale_x_continuous(
     limits = c(2015, 2028),
@@ -361,10 +358,26 @@ confl_num_urb_global |>
   labs(y = "Number of children (millions)") +
   scale_y_continuous(labels = \(x) x / 1e+6) +
   scale_x_continuous(breaks = 2015:2025) +
-  scale_fill_manual("Urbanicity", values = unicefcol[c(1, 5, 7)]) +
+  scale_fill_manual("Type of location", values = unicefcol[c(1, 5, 7)]) +
   theme_bw() +
   theme(axis.title.x = element_blank(),
         text = element_text(family = "Noto Sans", size = 14))
 
 ggsave(here("outputs", "urban.eps"), width = 3000, height = 1500, units = "px")
+
+confl_num_urb_global |>
+  mutate(cumnum = cumsum(children_confl_urb), .by = year) |> 
+  ggplot(aes(x = year, y = share_degurb, fill = fct_rev(urbanicity))) +
+  geom_bar(position = "fill", stat = "identity") +
+  geom_text(
+    aes(label = paste0(round(share_degurb * 100, 0), "%"), family = "Noto Sans"),
+    colour = "white",
+    position = position_stack(vjust = 0.5)
+    ) +
+  scale_y_continuous(labels = label_percent()) +
+  scale_fill_manual("Type of location", values = unicefcol[c(1, 5, 7)]) +
+  labs(y = "Percentage of children at risk") +
+  theme_bw() +
+  theme(axis.title.x = element_blank(),
+        text = element_text(family = "Noto Sans", size = 14))
 

@@ -24,7 +24,7 @@ area <- readxl::read_xlsx(here("data", "areas.xlsx"))
 
 ged <- readRDS(here("data_derived", "GED_cleaned.RDS")) |>
   filter(!is_copy) |>   # count each event once, not once per country it is assigned to
-  filter(year %in% 2015:2025) |>
+  filter(year %in% 1995:2025) |>
   select(-country) |> 
   left_join(area |> select(iso3, country, sdgregcode), by =  "iso3")
 
@@ -35,8 +35,7 @@ ggplot(df, aes(x = year, y = numevents, fill = avg_deaths)) +
   geom_text(aes(label = label_comma()(numevents)), vjust = -0.5) +
   labs(y = "Number of conflict events") +
   scale_x_continuous(
-    limits = c(2014.5, 2025.5),
-    breaks = 2015:2025) +
+    breaks = 1995:2025) +
   scale_y_continuous(labels = label_comma()) +
   scale_fill_gradientn(
     name = "Average deaths\nper conflict event",
@@ -46,6 +45,7 @@ ggplot(df, aes(x = year, y = numevents, fill = avg_deaths)) +
     ) +
   theme_bw() +
   theme(axis.title.x = element_blank(),
+        axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1),
         text = element_text(family = "Noto Sans",
                             size = 14))
 

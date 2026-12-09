@@ -297,6 +297,7 @@ confl_intensity_global |>
         y = case_when(year == 2015 ~ cumnum,
                       .default = NA),
         hjust = 0,
+        nudge_x = -0.1,
         label = round(cumnum / 1e+6, 0),
         family = "Noto Sans"
     )) +
@@ -336,9 +337,9 @@ ggplot() +
                colour = "white", alpha = 0.9) +
   geom_text(data = dat |> slice_max(children_in_conflict, n = 10),
             aes(x, y, label = country), size = 4) +
-  geom_text_repel(data = dat |> filter(iso3 %in% c("UKR", "PSE")),
+  geom_text_repel(data = dat |> filter(iso3 %in% c("UKR", "PSE", "HTI")),
                   aes(x, y, label = country),
-                  hjust = 1.9, vjust = -1) +
+                  hjust = 1.9, vjust = -0.5) +
   scale_fill_manual(values = intensity_palette) +
   labs(fill = "Intensity") +
   coord_equal() +

@@ -65,7 +65,8 @@ ggplot(df, aes(x = year, y = conflict_area)) +
 df_reg <- confl_num_countries |>
   st_drop_geometry() |>
   summarise(conflict_area = as.numeric(sum(area)) / 1000000,
-            .by = c(region, year))
+            .by = c(region, year)) |> 
+  complete(region, year, fill = list(conflict_area = 0))  # Insert 0's where data are missing b/c there was no conflict
   
 
 df_reg |>
@@ -91,7 +92,7 @@ df_reg |>
   geom_text_repel(
     aes(label = label),
     min.segment.length = Inf,
-    hjust = 0, nudge_x = 1, family = "Noto Sans", segment.size = 0) +
+    hjust = 0, nudge_x = 0.5, family = "Noto Sans", segment.size = 0) +
   scale_colour_manual("Region", values = unicefcol[c(1, 4, 2, 5, 6, 8, 7, 3)], guide = "none") +
   scale_x_continuous(
     limits = c(2015, 2028),
