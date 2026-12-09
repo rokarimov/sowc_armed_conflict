@@ -122,7 +122,5 @@ problems <- validation |>
 cat("\nCountries with more than", big_pop, "children and a jump, or male and female ratios more than 10% apart:\n")
 print(problems, n = Inf, width = Inf)
 
-write_csv(validation, file.path(mosaic_dir, "wp_u18_wpp_validation.csv"))
-
 stopifnot(all(abs(world$ratio - 1) < 0.005))
 stopifnot(nrow(problems) == 0)
