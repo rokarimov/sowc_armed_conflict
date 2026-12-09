@@ -51,7 +51,7 @@ bands      <- c("00", "01", "05", "10", "15")
 
 in_dir   <- here("data", "Worldpop", "under18")
 band_dir <- file.path(in_dir, "bands")
-out_dir  <- file.path(in_dir, "mosaic_30s")
+out_dir  <- in_dir
 tmp_dir  <- file.path(tempdir(), "wp_u18")   # extracted rasters, on local disk
 stage1_dir <- file.path(out_dir, "stage1_no_RUS_FJI_GRL")   # deleted once all checks pass
 if (!dir.exists(stage1_dir)) dir.create(stage1_dir, recursive = TRUE)

@@ -51,7 +51,7 @@ conflict_buffers_clipped <- readRDS(
 
 # WorldPop Global2 R2025A under-18 (ages 0-17) population, 30 arc-second global
 # mosaics built in 0_worldpop_u18_build_mosaics.R. Cell values are children.
-u18_dir   <- here("data", "Worldpop", "under18", "mosaic_30s")
+u18_dir   <- here("data", "Worldpop", "under18")
 u18_files <- file.path(u18_dir, sprintf("wp_u18_T_%d_30s.tif", years))
 names(u18_files) <- as.character(years)
 

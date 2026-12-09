@@ -19,7 +19,7 @@ big_pop <- 1e5    # countries with more than this many children are checked stri
 tol     <- 0.02   # country-year ratios more than 2% from 1 are listed
 jump    <- 0.05   # year-on-year change in a country's ratio of more than 5% is flagged
 
-mosaic_dir <- here("data", "Worldpop", "under18", "mosaic_30s")
+mosaic_dir <- here("data", "Worldpop", "under18")
 
 
 # Load data ====

@@ -9,7 +9,7 @@
 #
 # Files needed in the project folder:
 #   - main/data_derived/num_children_in_confl.RData (confl_num_urb)
-#   - main/data/Worldpop/under18/mosaic_30s/wp_u18_T_2015_30s.tif, wp_u18_T_2025_30s.tif
+#   - main/data/Worldpop/under18/wp_u18_T_2015_30s.tif, wp_u18_T_2025_30s.tif
 #     (WorldPop under-18 mosaics; cell values are children)
 #   - worldpop_degurba_l1_2015.tif, worldpop_degurba_l1_2025.tif
 # The first run takes ~12 minutes (step 4a). Results are saved in results/.
@@ -178,7 +178,7 @@ PopByClassYear <- function(y, country_list) {
   if (file.exists(cache)) { message("Using cached file: ", cache); return(readRDS(cache)) }
   
   # WorldPop under-18 mosaic: pop_* below are counts of children
-  pop <- rast(sprintf("%s/main/data/Worldpop/under18/mosaic_30s/wp_u18_T_%d_30s.tif",
+  pop <- rast(sprintf("%s/main/data/Worldpop/under18/wp_u18_T_%d_30s.tif",
                       dirname(dirname(getwd())), y))
   urb <- rast(sprintf("worldpop_degurba_l1_%d.tif", y))
   
